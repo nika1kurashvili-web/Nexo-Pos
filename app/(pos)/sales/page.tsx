@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { Sale } from "@/lib/pos/types";
 import { requirePosProfile } from "@/lib/auth/server";
@@ -226,14 +225,6 @@ export default async function SalesPage({
     total = result.count ?? 0;
   }
 
-  /*
-   * ტრექინგის სკანირება: თუ კოდი ზუსტად ერთ გაყიდვას ემთხვევა,
-   * პირდაპირ მის გვერდზე გადავდივართ.
-   */
-  if (tracking && data?.length === 1 && data[0].tracking_code?.trim().toLowerCase() === tracking.toLowerCase()) {
-    redirect(`/sales/${data[0].id}`);
-  }
-
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageHref = (target: number) => {
     const qs = new URLSearchParams();
@@ -246,10 +237,6 @@ export default async function SalesPage({
   };
   const firstShown = total === 0 ? 0 : (pageNumber - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(total, pageNumber * PAGE_SIZE);
-
-  if (warranty && data?.length === 1 && data[0].warranty_code?.trim().toLowerCase() === warranty.toLowerCase()) {
-    redirect(`/sales/${data[0].id}`);
-  }
 
   const returnStatuses = data?.length ? await loadReturnStatuses(client, data.map((sale) => sale.id)) : new Map();
 
