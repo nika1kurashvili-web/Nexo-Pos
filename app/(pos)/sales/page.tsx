@@ -26,6 +26,22 @@ type SearchParams = {
 };
 
 const PAGE_SIZE = 50;
+const ID_CHUNK = 150;
+const FETCH_PAGE = 1000;
+
+/** Supabase ერთ მოთხოვნაზე მაქს. 1000 რიგს აბრუნებს, ამიტომ ვკითხულობთ გვერდებად. */
+async function fetchAllRows<T>(
+  fetchPage: (start: number, end: number) => PromiseLike<{ data: unknown[] | null; error: PostgrestError | null }>
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let start = 0; ; start += FETCH_PAGE) {
+    const { data, error } = await fetchPage(start, start + FETCH_PAGE - 1);
+    if (error || !data) break;
+    rows.push(...(data as T[]));
+    if (data.length < FETCH_PAGE) break;
+  }
+  return rows;
+}
 
 export default async function SalesPage({
   searchParams,
@@ -98,15 +114,19 @@ export default async function SalesPage({
       .replaceAll("%", "\\%")
       .replaceAll("_", "\\_");
 
-    const { data: matchingItems } = await client
-      .from("pos_sale_items")
-      .select("sale_id")
-      .or(
-        `product_name.ilike.%${safeProduct}%,variant_name.ilike.%${safeProduct}%,sku.ilike.%${safeProduct}%`
-      );
+    const matchingItems = await fetchAllRows<{ sale_id: string }>((start, end) =>
+      client
+        .from("pos_sale_items")
+        .select("sale_id")
+        .or(
+          `product_name.ilike.%${safeProduct}%,variant_name.ilike.%${safeProduct}%,sku.ilike.%${safeProduct}%`
+        )
+        .order("id")
+        .range(start, end)
+    );
 
     productSaleIds = Array.from(
-      new Set(matchingItems?.map((item) => item.sale_id) ?? [])
+      new Set(matchingItems.map((item) => item.sale_id))
     );
   }
 
@@ -117,17 +137,21 @@ export default async function SalesPage({
   let paymentSaleIds: string[] | null = null;
 
   if (payment) {
-    const { data: matchingPayments } = await client
-      .from("pos_payments")
-      .select("sale_id")
-      .eq("kind", "sale_payment")
-      .eq("method_code", payment);
+    const matchingPayments = await fetchAllRows<{ sale_id: string | null }>((start, end) =>
+      client
+        .from("pos_payments")
+        .select("sale_id")
+        .eq("kind", "sale_payment")
+        .eq("method_code", payment)
+        .order("id")
+        .range(start, end)
+    );
 
     paymentSaleIds = Array.from(
       new Set(
         matchingPayments
-          ?.map((row) => row.sale_id)
-          .filter((id): id is string => Boolean(id)) ?? []
+          .map((row) => row.sale_id)
+          .filter((id): id is string => Boolean(id))
       )
     );
   }
@@ -150,58 +174,58 @@ export default async function SalesPage({
     relatedSaleIds = paymentSaleIds;
   }
 
-  let query = client
-    .from("pos_sales")
-    .select("*", { count: "exact" })
-    .order("created_at", { ascending: false })
-    .range((pageNumber - 1) * PAGE_SIZE, pageNumber * PAGE_SIZE - 1);
+  /** გაყიდვის დონის ფილტრები (ნომერი, თრექინგი, თარიღი...) ორივე გზისთვის. */
+  const applySaleFilters = <Q,>(input: Q): Q => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let query = input as any;
+    if (saleNumber) {
+      const parsedNumber = Number(saleNumber);
 
-  if (saleNumber) {
-    const parsedNumber = Number(saleNumber);
-
-    if (Number.isInteger(parsedNumber) && parsedNumber > 0) {
-      query = query.eq("sale_number", parsedNumber);
+      if (Number.isInteger(parsedNumber) && parsedNumber > 0) {
+        query = query.eq("sale_number", parsedNumber);
+      }
     }
-  }
 
-  if (tracking) {
-    const safeTracking = tracking
-      .replaceAll(/[,()"\\]/g, " ")
-      .replaceAll("%", "\\%")
-      .replaceAll("_", "\\_");
-    query = query.ilike("tracking_code", `%${safeTracking}%`);
-  }
-
-  if (warranty) {
-    const safeWarranty = warranty
-      .replaceAll(/[,()"\\]/g, " ")
-      .replaceAll("%", "\\%")
-      .replaceAll("_", "\\_");
-    query = query.ilike("warranty_code", `%${safeWarranty}%`);
-  }
-
-  if (type) {
-    query = query.eq("sale_type", type);
-  }
-
-  if (cashier) {
-    query = query.eq("cashier_id", cashier);
-  }
-
-  if (from) {
-    query = query.gte("created_at", `${from}T00:00:00+04:00`);
-  }
-
-  if (to) {
-    const nextDay = new Date(`${to}T00:00:00Z`);
-    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-    if (!Number.isNaN(nextDay.getTime())) {
-      query = query.lt(
-        "created_at",
-        `${nextDay.toISOString().slice(0, 10)}T00:00:00+04:00`
-      );
+    if (tracking) {
+      const safeTracking = tracking
+        .replaceAll(/[,()"\\]/g, " ")
+        .replaceAll("%", "\\%")
+        .replaceAll("_", "\\_");
+      query = query.ilike("tracking_code", `%${safeTracking}%`);
     }
-  }
+
+    if (warranty) {
+      const safeWarranty = warranty
+        .replaceAll(/[,()"\\]/g, " ")
+        .replaceAll("%", "\\%")
+        .replaceAll("_", "\\_");
+      query = query.ilike("warranty_code", `%${safeWarranty}%`);
+    }
+
+    if (type) {
+      query = query.eq("sale_type", type);
+    }
+
+    if (cashier) {
+      query = query.eq("cashier_id", cashier);
+    }
+
+    if (from) {
+      query = query.gte("created_at", `${from}T00:00:00+04:00`);
+    }
+
+    if (to) {
+      const nextDay = new Date(`${to}T00:00:00Z`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      if (!Number.isNaN(nextDay.getTime())) {
+        query = query.lt(
+          "created_at",
+          `${nextDay.toISOString().slice(0, 10)}T00:00:00+04:00`
+        );
+      }
+    }
+    return query as Q;
+  };
 
   /*
    * Supabase .in() ცარიელ მასივზე არ უნდა გავუშვათ.
@@ -212,14 +236,50 @@ export default async function SalesPage({
   let error: PostgrestError | null = null;
   let total = 0;
 
+  const pageStart = (pageNumber - 1) * PAGE_SIZE;
+
   if (relatedSaleIds !== null && relatedSaleIds.length === 0) {
     data = [];
-  } else {
-    if (relatedSaleIds !== null) {
-      query = query.in("id", relatedSaleIds);
+  } else if (relatedSaleIds !== null) {
+    /*
+     * ბევრი id (მაგ. OnWay-ს ასობით გაყიდვა) ერთ .in()-ში URL-ს ზედმეტად
+     * აგრძელებს და მოთხოვნა ვარდება. ამიტომ id-ებს ნაწილ-ნაწილ ვამოწმებთ,
+     * ვალაგებთ თარიღით და მხოლოდ მიმდინარე გვერდის 50 გაყიდვას ვკითხულობთ.
+     */
+    const matched: { id: string; created_at: string }[] = [];
+    for (let i = 0; i < relatedSaleIds.length && !error; i += ID_CHUNK) {
+      const chunk = relatedSaleIds.slice(i, i + ID_CHUNK);
+      const result = await applySaleFilters(
+        client.from("pos_sales").select("id,created_at").in("id", chunk)
+      );
+      if (result.error) error = result.error;
+      else matched.push(...((result.data ?? []) as { id: string; created_at: string }[]));
     }
 
-    const result = await query;
+    if (!error) {
+      matched.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+      total = matched.length;
+      const pageIds = matched.slice(pageStart, pageStart + PAGE_SIZE).map((row) => row.id);
+      if (pageIds.length) {
+        const result = await client
+          .from("pos_sales")
+          .select("*")
+          .in("id", pageIds)
+          .order("created_at", { ascending: false });
+        data = result.data;
+        error = result.error;
+      } else {
+        data = [];
+      }
+    }
+  } else {
+    const result = await applySaleFilters(
+      client
+        .from("pos_sales")
+        .select("*", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range(pageStart, pageStart + PAGE_SIZE - 1)
+    );
     data = result.data;
     error = result.error;
     total = result.count ?? 0;
