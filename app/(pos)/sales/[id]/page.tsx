@@ -11,6 +11,25 @@ import { deleteSale } from "./actions";
 
 export const dynamic = "force-dynamic";
 
+type Change = { line?: number; sku?: string | null; name?: string; field: string; old: string | number | null; new: string | number | null; price?: string | number | null };
+const fieldLabel: Record<string, string> = {
+  tracking: "ტრეკინგი",
+  warranty: "საგარანტიო კოდი",
+  customer: "კლიენტი",
+  quantity: "რაოდენობა",
+  unit_price: "ერთეულის ფასი",
+  discount_percent: "ფასდაკლება %",
+  payments: "გადახდა",
+  removed: "ამოღებულია",
+};
+const showChange = (field: string, value: string | number | null) => {
+  if (value === null || value === "") return "—";
+  if (field === "quantity") return Number(value).toLocaleString("ka-GE", { maximumFractionDigits: 3 });
+  if (field === "unit_price") return money(value);
+  if (field === "discount_percent") return `${Number(value)}%`;
+  return String(value);
+};
+
 const deleteErrors: Record<string, string> = {
   confirm: "გაყიდვის ნომერი არასწორად ჩაწერეთ, წაშლა არ შესრულებულა.",
   delete: "გაყიდვა ვერ წაიშალა. გადაამოწმეთ, გაშვებულია თუ არა მიგრაცია 202610270001 Supabase-ში.",
@@ -21,10 +40,10 @@ export default async function SaleDetailsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; edited?: string }>;
 }) {
   const profile = await requirePosProfile();
-  const { error: pageError } = await searchParams;
+  const { error: pageError, edited } = await searchParams;
 
   const { id } = await params;
   const client = await posClient();
@@ -56,6 +75,16 @@ export default async function SaleDetailsPage({
   if (!sale && !saleError) {
     notFound();
   }
+
+  // Edit history (admin only; RLS returns nothing for cashiers anyway).
+  const { data: history } = profile.role === "admin"
+    ? await client
+        .from("pos_sale_history")
+        .select("id,actor_name,changes,total_before,total_after,created_at")
+        .eq("sale_id", id)
+        .order("created_at", { ascending: false })
+        .limit(200)
+    : { data: null };
 
   // Returns made against this sale (RLS: admin sees all, a cashier sees returns
   // they made or returns against their own sales).
@@ -114,6 +143,8 @@ export default async function SaleDetailsPage({
         <ReturnStatusBadge status={computeReturnStatus(items ?? [], returnItems)} />
       </h1>
 
+      {edited === "1" && <p className="notice success" role="status">ცვლილებები შენახულია და ჩაიწერა ისტორიაში.</p>}
+
       {pageError && deleteErrors[pageError] && <p className="notice error" role="alert">{deleteErrors[pageError]}</p>}
 
       <Notice loadError={Boolean(saleError || itemsError || paymentsError || returnsError || returnItemsError)} />
@@ -127,6 +158,11 @@ export default async function SaleDetailsPage({
   >
     დაბრუნება
   </Link>
+  {profile.role === "admin" && (
+    <Link href={`/sales/${sale.id}/edit`} className="button secondary">
+      რედაქტირება
+    </Link>
+  )}
   <ReceiptPrintButton />
 </div>
 
@@ -495,6 +531,57 @@ export default async function SaleDetailsPage({
               )}
             </dl>
           </section>
+
+          {profile.role === "admin" && (
+            <section className="panel">
+              <h2>ცვლილებების ისტორია</h2>
+              {(history ?? []).length === 0 ? (
+                <p className="muted">ეს გაყიდვა არ შეცვლილა.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>როდის</th>
+                        <th>ვინ შეცვალა</th>
+                        <th>რა შეიცვალა</th>
+                        <th>ჯამი</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(history ?? []).map((entry) => {
+                        const changes = (Array.isArray(entry.changes) ? entry.changes : []) as unknown as Change[];
+                        return (
+                          <tr key={entry.id}>
+                            <td>{new Date(entry.created_at).toLocaleString("ka-GE", { timeZone: "Asia/Tbilisi" })}</td>
+                            <td>{entry.actor_name}</td>
+                            <td className="wrap">
+                              {changes.map((change, index) => (
+                                <div key={index}>
+                                  {change.name ? `${change.sku ? `${change.sku} · ` : ""}${change.name}: ` : ""}
+                                  {change.field === "removed" ? (
+                                    <>
+                                      {fieldLabel.removed}: {showChange("quantity", change.old)} × {showChange("unit_price", change.price ?? null)}
+                                    </>
+                                  ) : (
+                                    <>
+                                      {fieldLabel[change.field] ?? change.field}{" "}
+                                      {showChange(change.field, change.old)} → <strong>{showChange(change.field, change.new)}</strong>
+                                    </>
+                                  )}
+                                </div>
+                              ))}
+                            </td>
+                            <td>{money(entry.total_before)} → <strong>{money(entry.total_after)}</strong></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
 
           {profile.role === "admin" && (
             <section className="panel danger-zone">
