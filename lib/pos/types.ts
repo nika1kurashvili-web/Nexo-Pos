@@ -52,7 +52,9 @@ export type PosPurchaseHistory = { id: string; purchase_id: string; purchase_num
 export type PosSaleHistory = { id: string; sale_id: string; sale_number: number | null; actor_id: string; actor_name: string; changes: Json; total_before: Decimal; total_after: Decimal; created_at: string };
 export type PosInventory = { id: string; inventory_number: number; request_id: string; request_fingerprint: string; actor_id: string; actor_name: string; note: string | null; items_count: number; created_at: string };
 export type PosInventoryItem = { id: string; inventory_id: string; line_number: number; target_kind: "product" | "variant"; product_id: string | null; variant_id: string | null; sku: string | null; product_name: string; variant_name: string | null; system_quantity: Decimal; counted_quantity: Decimal; difference: Decimal; reason: string };
-export type PosStockMovement = { id: string; kind: "sale" | "return" | "purchase" | "inventory"; target_kind: "product" | "variant"; product_id: string | null; variant_id: string | null; sku: string | null; product_name: string; variant_name: string | null; quantity_change: Decimal; document_id: string; created_at: string };
+export type PosStockMovement = { id: string; kind: "sale" | "return" | "purchase" | "inventory" | "gift"; target_kind: "product" | "variant"; product_id: string | null; variant_id: string | null; sku: string | null; product_name: string; variant_name: string | null; quantity_change: Decimal; document_id: string; created_at: string };
+export type PosGift = { id: string; gift_number: number; request_id: string; request_fingerprint: string; session_id: string; actor_id: string; actor_name: string; note: string | null; quantity_total: Decimal; cost_total: Decimal; cost_unknown: boolean; created_at: string; cancelled_at: string | null; cancelled_by: string | null; cancelled_by_name: string | null };
+export type PosGiftItem = { id: string; gift_id: string; line_number: number; target_kind: "product" | "variant"; product_id: string | null; variant_id: string | null; sku: string | null; product_name: string; variant_name: string | null; quantity: Decimal; unit_cost: Decimal | null; line_cost: Decimal | null };
 export type InventoryCatalogItem = { kind: "product" | "variant"; id: string; name: string; sku: string | null; price: Decimal | null; stock: Decimal; cost: Decimal | null };
 export type ProductCategory = "მანქანა" | "ტექნიკა";
 export type ProductOverviewItem = { kind: "product" | "variant"; id: string; product_id: string; category: ProductCategory | null; name: string; variant_name: string | null; sku: string | null; price: Decimal | null; stock: Decimal; cost: Decimal | null; active: boolean };
@@ -69,6 +71,8 @@ export type PosTables = {
   pos_inventories: Table<PosInventory>;
   pos_inventory_items: Table<PosInventoryItem>;
   pos_stock_movements: Table<PosStockMovement>;
+  pos_gifts: Table<PosGift>;
+  pos_gift_items: Table<PosGiftItem>;
   pos_returns: Table<PosReturn>;
   pos_return_items: Table<PosReturnItem>;
   pos_return_refunds: Table<PosReturnRefund>;
@@ -122,6 +126,8 @@ export type PosFunctions = {
   pos_products_import: { Args: { p_request: string; p_items: Json }; Returns: Json };
   pos_set_category: { Args: { p_kind: string; p_id: string; p_category: string | null }; Returns: undefined };
   pos_set_cost: { Args: { p_kind: string; p_id: string; p_cost: string }; Returns: undefined };
+  pos_give_gift: { Args: { p_request: string; p_session: string; p_note: string | null; p_items: Json }; Returns: string };
+  pos_cancel_gift: { Args: { p_gift: string }; Returns: undefined };
   pos_delete_sale: { Args: { p_sale: string }; Returns: undefined };
   pos_edit_sale: { Args: { p_sale: string; p_tracking: string | null; p_warranty: string | null; p_customer: string | null; p_items: Json; p_payments: Json }; Returns: undefined };
   pos_rename_product: { Args: { p_kind: string; p_id: string; p_name: string | null; p_sku: string | null }; Returns: undefined };

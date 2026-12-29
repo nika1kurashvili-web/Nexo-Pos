@@ -13,11 +13,47 @@ export type SaleResult =
   | { ok: true }
   | { ok: false; error: "invalid" | "date" | "failed"; detail?: string };
 
+// საჩუქარი: მხოლოდ მარაგიდან ჩამოწერა. pos_sales-სა და გადახდებში არაფერი იწერება.
+async function submitGift(input: Record<string, unknown>, requestId: string, session: string): Promise<SaleResult> {
+  const note = str(input.gift_note);
+  if (!uuid(requestId) || !uuid(session) || note.length > 500) return { ok: false, error: "invalid" };
+
+  let rows: unknown;
+  try {
+    rows = JSON.parse(str(input.items));
+  } catch {
+    return { ok: false, error: "invalid" };
+  }
+  if (!Array.isArray(rows) || rows.length === 0) return { ok: false, error: "invalid" };
+  const items: Json = rows.map((row: Record<string, unknown> | null) => ({
+    kind: String(row?.kind ?? ""),
+    target: String(row?.target ?? ""),
+    quantity: String(row?.quantity ?? ""),
+  }));
+
+  const client = await rpcClient();
+  const { error } = await client.rpc("pos_give_gift", {
+    p_request: requestId,
+    p_session: session,
+    p_note: note || null,
+    p_items: items,
+  });
+  if (error) {
+    console.error("[nexo-pos-gift]", safeAuthError(error));
+    const code = error.message?.trim() ?? "";
+    return { ok: false, error: "failed", detail: /^[A-Z][A-Z0-9_]{2,60}$/.test(code) ? code : undefined };
+  }
+  revalidatePath("/", "layout");
+  revalidatePath("/gifts");
+  return { ok: true };
+}
+
 // იგივე შემოწმებები და იგივე ბაზის ფუნქცია, რაც completeSale-ში (app/(pos)/actions.ts).
 export async function submitSale(input: Record<string, unknown>): Promise<SaleResult> {
   const requestId = str(input.request_id);
   const session = str(input.session_id);
   const saleType = str(input.sale_type);
+  if (saleType === "gift") return submitGift(input, requestId, session);
   const customer = str(input.customer_id) || null;
   const tracking = str(input.tracking_code) || null;
   const saleDate = str(input.sale_date);

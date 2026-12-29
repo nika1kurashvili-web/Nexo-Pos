@@ -30,6 +30,14 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
 
   const { data, error } = await client.rpc("pos_sales_analytics_products", toRpcArgs(filters));
   if (error) console.error("[profit] rpc failed:", error.code, error.message);
+  // საჩუქრები გაყიდვებში არ ითვლება, მაგრამ მათი თვითღირებულება ხარჯია და ცალკე ჩანს.
+  const { data: gifts } = type === "all"
+    ? await client.from("pos_gifts").select("cost_total,quantity_total,cost_unknown").is("cancelled_at", null)
+        .gte("created_at", `${filters.from}T00:00:00+04:00`).lt("created_at", `${addDays(filters.to, 1)}T00:00:00+04:00`)
+    : { data: null };
+  const giftCost = (gifts ?? []).reduce((sum, g) => sum + Math.round(Number(g.cost_total) * 100), 0) / 100;
+  const giftQty = (gifts ?? []).reduce((sum, g) => sum + Number(g.quantity_total), 0);
+  const giftUnknown = (gifts ?? []).some((g) => g.cost_unknown);
   const rows = toProfitRows(data ?? []);
   const totals = totalsOf(rows);
   const gel = (value: number) => `${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₾`;
@@ -92,6 +100,14 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
           <div><span>ფასნამატი</span><strong className={totals.profit < 0 ? "text-neg" : undefined}>{gel(totals.profit)}</strong>{totals.markupPct !== null && <small>{totals.markupPct.toFixed(1)}% შესყიდვის ფასზე</small>}</div>
           <div><span>გაყიდული ერთეული</span><strong>{totals.quantity.toLocaleString("en-US", { maximumFractionDigits: 3 })}</strong><small>{rows.length} პროდუქტი</small></div>
         </section>
+      )}
+
+      {giftQty > 0 && (
+        <p className="notice info">
+          ამ პერიოდში გაჩუქებულია {giftQty.toLocaleString("en-US", { maximumFractionDigits: 3 })} ცალი, თვითღირებულება {gel(giftCost)}
+          {giftUnknown && " (ზოგს შესყიდვის ფასი არ აქვს)"}. ზემოთ ჯამებში არ შედის.{" "}
+          <Link href={`/gifts?from=${filters.from}&to=${filters.to}`}>საჩუქრების ნახვა</Link>
+        </p>
       )}
 
       <section className="panel list-panel">

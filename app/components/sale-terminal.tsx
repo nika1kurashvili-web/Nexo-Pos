@@ -128,13 +128,16 @@ function SaleTerminalCore({
   const [sending, setSending] = useState(false);
   const [saleDate, setSaleDate] = useState(today);
   const [saleType, setSaleType] =
-    useState<"retail" | "wholesale">("retail");
+    useState<"retail" | "wholesale" | "gift">("retail");
 
   const [customerId, setCustomerId] = useState("");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [trackingCode, setTrackingCode] = useState("");
   const [warrantyCode, setWarrantyCode] = useState("");
+  // საჩუქარი: მარაგიდან ჩამოიწერება, გაყიდვად და სალაროში არ ითვლება.
+  const [giftNote, setGiftNote] = useState("");
+  const isGift = saleType === "gift";
   // მხოლოდ არჩეული კლიენტის ფასები იტვირთება (არა ყველა კლიენტის ერთად).
   const [customerPrices, setCustomerPrices] = useState<CustomerPrice[]>([]);
   const [pricesStatus, setPricesStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -210,7 +213,7 @@ function SaleTerminalCore({
   }, [items]);
 
   const availableItems = useMemo(() => {
-    if (saleType === "retail") {
+    if (saleType !== "wholesale") {
       return items;
     }
 
@@ -310,14 +313,14 @@ function SaleTerminalCore({
   }
 
   function changeSaleType(
-    type: "retail" | "wholesale"
+    type: "retail" | "wholesale" | "gift"
   ) {
     setSaleType(type);
     setCart([]);
     setSearch("");
     resetPayments();
 
-    if (type === "retail") {
+    if (type !== "wholesale") {
       setCustomerId("");
       selectCustomerPrices("");
     }
@@ -441,6 +444,7 @@ function SaleTerminalCore({
   }
 
   const total = useMemo(() => {
+    if (isGift) return 0;
     const value = cart.reduce((sum, row) => {
       const finalUnitPrice = round2(
         Number(row.unitPrice) *
@@ -455,7 +459,7 @@ function SaleTerminalCore({
     }, 0);
 
     return round2(value);
-  }, [cart]);
+  }, [cart, isGift]);
 
   // Allocate only the remaining cents to automatic rows; manual values stay untouched.
   let automaticRemaining = Math.max(0, Math.round(total * 100) - payments.reduce(
@@ -599,8 +603,9 @@ function SaleTerminalCore({
   const canAddPayment =
     payments.length < usableMethods.length;
 
-  const canSubmit =
-    cart.length > 0 &&
+  const canSubmit = isGift
+    ? cart.length > 0
+    : cart.length > 0 &&
     total > 0 &&
     cart.every((row) => Number(row.unitPrice) >= 0 && Number(row.discountPercent) >= 0 && Number(row.discountPercent) <= 100) &&
     displayedPayments.every((row) => Number(row.amount) >= 0 && Number.isFinite(Number(row.amount))) &&
@@ -630,7 +635,7 @@ function SaleTerminalCore({
     setSending(true);
     const outcome = await sendSale(fields);
     if (outcome.kind === "ok") {
-      router.replace("/sales/new?saved=1");
+      router.replace(isGift ? "/sales/new?saved=gift" : "/sales/new?saved=1");
       window.setTimeout(() => setSending(false), 8000);
       return;
     }
@@ -684,6 +689,13 @@ function SaleTerminalCore({
               onClick={() => changeSaleType("wholesale")}
             >
               საბითუმო
+            </button>
+            <button
+              type="button"
+              aria-pressed={isGift}
+              onClick={() => changeSaleType("gift")}
+            >
+              საჩუქარი
             </button>
           </div>
 
@@ -859,7 +871,7 @@ function SaleTerminalCore({
         {cart.length > 0 && (
           <a href="#till-receipt" className="till-jump">
             <span>ჩეკი · {qty(unitCount)} ც.</span>
-            <strong>{gel(total)} ₾</strong>
+            <strong>{isGift ? "საჩუქარი" : `${gel(total)} ₾`}</strong>
           </a>
         )}
       </section>
@@ -876,7 +888,9 @@ function SaleTerminalCore({
               ? `${cart.length} პოზიცია · ${qty(unitCount)} ც.`
               : saleType === "wholesale"
                 ? selectedCustomer?.name ?? "საბითუმო"
-                : "საცალო"}
+                : isGift
+                  ? "საჩუქარი"
+                  : "საცალო"}
           </span>
         </header>
 
@@ -906,7 +920,7 @@ function SaleTerminalCore({
                         </span>
                       )}
                     </div>
-                    <div className="till-line-total">
+                    <div className="till-line-total">{!isGift && <>
                       <span>
                         {gel(lineTotal)}
                         <small> ₾</small>
@@ -914,7 +928,7 @@ function SaleTerminalCore({
                       {discounted && (
                         <s>{gel(round2(Number(row.unitPrice) * row.quantity))}</s>
                       )}
-                    </div>
+                    </>}</div>
                     <button
                       type="button"
                       className="till-icon"
@@ -965,7 +979,7 @@ function SaleTerminalCore({
                       </button>
                     </div>
 
-                    <label className="till-mini">
+                    {!isGift && <><label className="till-mini">
                       <span>ფასი, ₾</span>
                       <input
                         type="number"
@@ -1000,7 +1014,7 @@ function SaleTerminalCore({
                           updateItem(index, "discountPercent", event.target.value)
                         }
                       />
-                    </label>
+                    </label></>}
                   </div>
                 </li>
               );
@@ -1008,7 +1022,24 @@ function SaleTerminalCore({
           </ul>
         )}
 
-        <dl className="till-totals">
+        {isGift && (
+          <div className="till-extra till-gift">
+            <p className="till-note">
+              ნივთი მარაგიდან ჩამოიწერება. გაყიდვად და სალაროს თანხაში არ ჩაითვლება.
+            </p>
+            <label className="till-field">
+              <span>შენიშვნა</span>
+              <input
+                value={giftNote}
+                onChange={(event) => setGiftNote(event.target.value)}
+                maxLength={500}
+                placeholder="ვის ან რატომ (არასავალდებულო)"
+              />
+            </label>
+          </div>
+        )}
+
+        {!isGift && <><dl className="till-totals">
           {discountTotal > 0 && (
             <>
               <div>
@@ -1180,7 +1211,7 @@ function SaleTerminalCore({
             გაყიდვა ჩაიწერება არჩეული თარიღით (12:00 საათზე), ხოლო რეალური
             დაფიქსირების დრო ქვითარზე შეინახება.
           </p>
-        )}
+        )}</>}
 
         <form action={completeSale} onSubmit={submitSale} className="till-submit">
           <input type="hidden" name="request_id" value={requestId} />
@@ -1188,22 +1219,27 @@ function SaleTerminalCore({
           <input type="hidden" name="sale_type" value={saleType} />
           <input type="hidden" name="customer_id" value={customerId} />
           <input type="hidden" name="items" value={payload} />
-          <input type="hidden" name="payments" value={paymentPayload} />
-          <input type="hidden" name="tracking_code" value={trackingCode} />
-          <input type="hidden" name="warranty_code" value={warrantyCode} />
+          <input type="hidden" name="payments" value={isGift ? "[]" : paymentPayload} />
+          <input type="hidden" name="tracking_code" value={isGift ? "" : trackingCode} />
+          <input type="hidden" name="warranty_code" value={isGift ? "" : warrantyCode} />
+          {isGift && <input type="hidden" name="gift_note" value={giftNote} />}
           <input
             type="hidden"
             name="sale_date"
-            value={canBackdate && saleDate !== today ? saleDate : ""}
+            value={!isGift && canBackdate && saleDate !== today ? saleDate : ""}
           />
 
           <SaleSubmit disabled={!canSubmit} busy={sending}>
             <span>
-              {saleType === "retail"
-                ? "გაყიდვის დასრულება"
-                : "საბითუმო გაყიდვის დასრულება"}
+              {isGift
+                ? "საჩუქრის გაცემა"
+                : saleType === "retail"
+                  ? "გაყიდვის დასრულება"
+                  : "საბითუმო გაყიდვის დასრულება"}
             </span>
-            <span className="till-submit-sum">{gel(total)} ₾</span>
+            <span className="till-submit-sum">
+              {isGift ? `${qty(unitCount)} ც.` : `${gel(total)} ₾`}
+            </span>
           </SaleSubmit>
         </form>
       </section>

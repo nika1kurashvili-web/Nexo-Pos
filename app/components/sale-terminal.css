@@ -327,6 +327,7 @@
 
 /* დამატებითი ველები */
 .till-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; padding: 0.875rem 1.25rem 0; }
+.till-gift { grid-template-columns: minmax(0, 1fr); }
 .till-receipt > .till-note { padding: 0.5rem 1.25rem 0; }
 
 /* დასრულება */
@@ -389,7 +390,8 @@
 @media (max-width: 640px) {
   .till-title h1 { font-size: 1.25rem; }
   .till-bar { align-items: stretch; flex-direction: column; }
-  .till-segment { display: grid; grid-template-columns: 1fr 1fr; }
+  .till-segment { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .till-segment button { padding: 0 0.5rem; }
   .till-customer { max-width: none; flex-basis: auto; }
   .till-tiles { grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr)); gap: 0.5rem; }
   .till-tile-photo { aspect-ratio: 4 / 3; }
