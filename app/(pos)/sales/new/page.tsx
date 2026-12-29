@@ -256,7 +256,7 @@ export default async function NewSalePage({
       ) : (
         <Notice error={notice.error} />
       )}
-      {!notice.error && notice.saved && <p className="notice success" role="status">გაყიდვა წარმატებით დაფიქსირდა</p>}
+      {!notice.error && notice.saved && <p className="notice success" role="status">{notice.saved === "gift" ? "საჩუქარი დაფიქსირდა და მარაგიდან ჩამოიწერა" : "გაყიდვა წარმატებით დაფიქსირდა"}</p>}
 
       <SaleTerminal
         key={requestId}
